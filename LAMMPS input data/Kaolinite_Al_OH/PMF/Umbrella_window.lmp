@@ -1,0 +1,62 @@
+# Single-surface umbrella sampling for kaolinite Al-OH.
+# Use the window index, target distance, and force constant from windows.dat.
+
+variable equil_steps index 2000000
+variable sample_steps index 2000000
+variable trajectory_every index 5000
+variable sample_every index 100
+variable T index 300.0
+variable outdir index results/window_${idx}
+variable zsurf equal 0.0
+
+units real
+atom_style full
+boundary p p f
+bond_style harmonic
+angle_style harmonic
+pair_style lj/cut/coul/long 12.0
+pair_modify mix arithmetic
+special_bonds lj/coul 0.0 0.0 1.0
+read_data windows/init.${idx}.lammps
+kspace_style pppm 1.0e-4
+kspace_modify slab 3.0
+neighbor 1.0 bin
+neigh_modify delay 0 every 1 check yes
+
+shell mkdir ${outdir}
+log ${outdir}/log.lammps
+group clay type 1 2 3 4 5
+group water type 6 7
+velocity clay set 0.0 0.0 0.0
+fix freeze clay setforce 0.0 0.0 0.0
+compute Twater water temp
+compute_modify Twater extra/dof 0
+variable seed equal 850000+${idx}
+velocity water create ${T} ${seed} mom no rot no dist gaussian temp Twater loop geom
+
+fix integrate water nve
+fix thermostat water langevin ${T} ${T} 100.0 ${seed} zero no
+variable ztarget equal v_zsurf+${h}
+fix umbrella water spring tether ${k} NULL NULL ${ztarget} 0.0
+fix_modify umbrella energy yes
+fix rigidwater water shake 1.0e-4 200 0 b 2 a 1
+variable hinst equal xcm(water,z)-v_zsurf
+variable bias equal 0.5*${k}*(v_hinst-${h})^2
+timestep 1.0
+thermo 10000
+thermo_style custom step time c_Twater v_hinst v_bias f_umbrella pe etotal
+thermo_modify flush yes
+reset_timestep 0
+run ${equil_steps}
+write_data ${outdir}/after_equil.lammps
+write_restart ${outdir}/restart.after_equil
+
+reset_timestep 0
+fix zsample all ave/time ${sample_every} 1 ${sample_every} v_hinst file ${outdir}/h.dat
+dump traj all custom ${trajectory_every} ${outdir}/trajectory.lammpstrj id mol type q x y z xu yu zu ix iy iz
+dump_modify traj sort id
+restart 500000 ${outdir}/restart.production
+run ${sample_steps}
+write_data ${outdir}/final.lammps
+write_restart ${outdir}/restart.final
+print "Window ${idx}, center ${h} A, spring ${k} kcal/mol/A^2 completed"

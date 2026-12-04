@@ -1,0 +1,47 @@
+# Resume the first Ca-montmorillonite hydration stage from its checkpoint.
+
+variable restartfile index restart.equil.3000000
+variable outdir index resume_3000000
+variable endstep index 5010000
+
+units real
+boundary p p p
+atom_style full
+bond_style harmonic
+angle_style harmonic
+pair_style lj/cut/coul/long 12
+
+read_restart ${restartfile}
+
+kspace_style pppm 1.0e-4
+neighbor 1.0 bin
+neigh_modify every 1 delay 0 check yes
+neigh_modify exclude group gCaoutside all
+molecule h2omol SPCE.lammps
+region 1 block 0.0 41.28 0.0 35.8633 -17.3 17.3 units box
+
+fix 1 wall setforce 0 0 0
+
+variable oxygen atom "type==12"
+group oxygen dynamic all var oxygen
+variable nO equal count(oxygen)
+fix myat1 all ave/time 100 50 5000 v_nO file ${outdir}/numbermolecule.dat
+fix shak gH2O shake 1.0e-4 200 0 b 1 a 1 mol h2omol
+dump dmp all atom 5000 ${outdir}/dump.lammpstrj
+
+compute_modify thermo_temp dynamic/dof yes
+compute 1 gH2O_Na temp
+compute_modify 1 dynamic/dof yes
+fix mynvt1 gH2O_Na nvt temp 300 300 100
+fix_modify mynvt1 temp 1
+
+variable tfac equal 5.0/3.0
+variable mu equal -11.0
+variable dis equal 0.5
+fix fgcmc gH2O gcmc 100 100 0 0 65899 300 ${mu} ${dis} mol h2omol tfac_insert ${tfac} group gH2O region 1 shake shak full_energy
+
+timestep 1
+thermo 5000
+restart 500000 ${outdir}/restart.equil
+run ${endstep} upto
+write_data ${outdir}/Ca_MMT_40A_data.02.lammps

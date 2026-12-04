@@ -1,0 +1,87 @@
+# Standard 300 K NVT run for Na-montmorillonite at 19 A basal spacing.
+
+variable                                             tem equal 300
+
+units                                                real
+boundary	                                         p p p
+atom_style                                           full
+bond_style                                           harmonic
+angle_style                                          harmonic
+pair_style                                           lj/cut/coul/long 12
+kspace_style pppm                                    1.0e-4
+neighbor                                             1.0 bin
+neigh_modify                                         delay 1
+
+read_data                                            data.04.lammps
+
+group                                                gH2O type 12 13
+group                                                gwall type 1 2 3 4 6 7 8 9 10 11
+group                                                gNa type 5
+
+region                                               r1 block 0.0 41.28 0.0 35.8633 -6.8 6.8
+region                                               r2 block 0.0 41.28 0.0 35.8633 12.2 INF
+region                                               r3 block 0.0 41.28 0.0 35.8633 INF -12.2
+
+group                                                mid region r1
+group                                                top region r2
+group                                                low region r3
+
+group                                                gNamid intersect mid gNa
+group                                                gNatop intersect top gNa
+group                                                gNalow intersect low gNa
+
+group                                                gNaoutside union gNatop gNalow
+group                                                wall union  gNaoutside gwall
+group                                                gH2O_Na union gH2O gNamid
+
+region                                               r4 block 0 41.28 0 35.8633 0 19
+group                                                topp region r4
+group                                                walltop intersect topp gwall
+
+velocity                                             wall set 0 0 0
+fix                                                  fixx wall setforce 0 0 0
+neigh_modify 	                                     exclude group gNaoutside all
+
+fix		                                             mynvt gH2O_Na nvt temp ${tem} ${tem} 100
+fix		                                             myshk gH2O shake 1.0e-4 200 0 b 1 a 1
+fix		                                             myrct all recenter NULL NULL INIT
+
+compute 	                                         temp1 gH2O temp
+fix		                                             myber1 gH2O temp/berendsen ${tem} ${tem} 100
+fix_modify	                                         myber1 temp temp1
+
+compute 	                                         temp2 gNamid temp
+fix		                                             myber2 gNamid temp/berendsen ${tem} ${tem} 100
+fix_modify	                                         myber2 temp temp2
+
+dump                                                 dmp all atom 10000 dump.lammpstrj
+
+timestep                                             1
+thermo                                               5000
+thermo_style                                         custom step c_temp1 c_temp2 pe etotal press vol
+run                                                  5000000
+
+compute                                              c1 gH2O msd com yes
+fix                                                  f1 gH2O ave/time 10 10 100 c_c1[1] c_c1[2] c_c1[3] c_c1[4] file MSD_average.out mode scalar
+
+compute                                              c2 gH2O rdf 200 12 12
+fix                                                  f2 gH2O ave/time 100 1000 100000 c_c2[*] file tmp.rdf mode vector
+
+compute                                              c3 gH2O chunk/atom bin/1d z lower 0.005 units reduced
+fix                                                  f3 gH2O ave/chunk 100 1000 100000 c3 density/mass file Density_H2O.out
+
+compute                                              c4 gNa chunk/atom bin/1d z lower 0.005 units reduced
+fix                                                  f4 gNa ave/chunk 100 1000 100000 c4 density/mass file Density_Na.out
+
+compute                                              c5 gH2O group/group walltop
+fix                                                  f5 gH2O ave/time 100 1000 100000 c_c5 c_c5[1] c_c5[2] c_c5[3] file tmp.stress1
+
+compute                                              c6 gH2O group/group walltop kspace yes
+fix                                                  f6 gH2O ave/time 100 1000 100000 c_c6 c_c6[1] c_c6[2] c_c6[3] file tmp.stress2
+
+timestep                                             1
+thermo                                               10000
+thermo_style                                         custom step c_temp1 pe ke etotal evdwl ecoul press c_c5 c_c5[1] c_c5[2] c_c5[3] c_c6 c_c6[1] c_c6[2] c_c6[3]
+run                                                  2000000
+
+write_data	                                         data.05.lammps

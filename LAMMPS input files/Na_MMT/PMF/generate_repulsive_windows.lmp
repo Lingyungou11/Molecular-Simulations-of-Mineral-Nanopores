@@ -1,0 +1,79 @@
+# Prepare an additional near-surface umbrella window from an existing window.
+
+log                 prepare_window_${outidx}.log
+
+units               real
+atom_style          full
+boundary            p p f
+
+bond_style          harmonic
+angle_style         harmonic
+
+pair_style          lj/cut/coul/long 12.0
+pair_modify         mix arithmetic
+
+kspace_style        pppm 1.0e-4
+kspace_modify       slab 3.0
+
+neighbor            2.0 bin
+neigh_modify        delay 0 every 1 check yes
+
+read_data           windows/init.${inidx}.lammps
+
+pair_coeff          1 1 0.0000013298 4.2712
+pair_coeff          2 2 0.0000018405 3.3020
+pair_coeff          3 3 0.00000090298 5.2643
+pair_coeff          4 4 0.0000018405 3.3020
+pair_coeff          5 5 0.1301 2.3500
+pair_coeff          6 6 0.1554 3.1660
+pair_coeff          7 7 0.1554 3.1660
+pair_coeff          8 8 0.1554 3.1660
+pair_coeff          9 9 0.1554 3.1660
+pair_coeff          10 10 0.1554 3.1660
+pair_coeff          11 11 0.0 0.0
+pair_coeff          12 12 0.1554 3.1660
+pair_coeff          13 13 0.0 0.0
+
+bond_coeff          1 554.1349 1.0
+bond_coeff          2 554.1349 1.0
+
+angle_coeff         1 30.0 109.47
+angle_coeff         2 45.7696 109.47
+
+group               sodium type 5
+group               clay type 1 2 3 4 6 7 8 9 10 11
+group               water type 12 13
+group               mobile union sodium water
+
+velocity            clay set 0.0 0.0 0.0
+fix                 freeze clay setforce 0.0 0.0 0.0
+
+compute             Tmobile mobile temp
+
+timestep            1.0
+
+fix                 integrate mobile nve
+
+variable            seed equal 850000+${outidx}
+fix                 thermostat mobile langevin 300.0 300.0 100.0 ${seed} zero yes
+
+variable            zsurf equal 9.40
+variable            ztarget equal 9.40+${h}
+
+fix                 umbrella water spring tether ${k} NULL NULL ${ztarget} 0.0
+
+fix                 rigidwater water shake 0.0001 20 0 b 2 a 2
+
+variable            hinst equal xcm(water,z)-9.40
+
+thermo              10000
+thermo_style        custom step time c_Tmobile pe etotal v_hinst
+thermo_modify       flush yes
+
+reset_timestep      0
+
+run                 50000
+
+write_data          windows/init.${outidx}.lammps
+
+print               "Initial configuration ${outidx} generated at h = ${h} A"

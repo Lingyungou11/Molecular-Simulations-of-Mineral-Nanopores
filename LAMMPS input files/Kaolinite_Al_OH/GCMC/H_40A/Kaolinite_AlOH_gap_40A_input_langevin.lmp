@@ -1,0 +1,59 @@
+# Hydrate kaolinite Al-OH at a 40 A pore width for 6 ns.
+# This case uses a Langevin thermostat and a 0.5 fs step.
+
+variable mu index -11.0
+variable steps index 12000000
+variable tag index stable
+variable nseed index 100
+variable T equal 300.0
+variable tfac equal 5.0/3.0
+units real
+boundary p p f
+atom_style full
+bond_style harmonic
+angle_style harmonic
+pair_style lj/cut/coul/long 12.0
+pair_modify mix arithmetic
+special_bonds lj/coul 0.0 0.0 1.0
+neighbor 1.0 bin
+neigh_modify every 1 delay 0 check yes
+read_data Kaolinite_AlOH_gap_40A_dry.data.lammps extra/atom/types 2 extra/bond/types 1 extra/angle/types 1 extra/bond/per/atom 2 extra/angle/per/atom 1 extra/special/per/atom 2
+kspace_style pppm 1.0e-4
+kspace_modify slab 3.0
+
+mass 6 15.9994
+mass 7 1.00794
+pair_coeff 6 6 0.1554 3.166
+pair_coeff 7 7 0.0 0.0
+bond_coeff 2 554.1349 1.0
+angle_coeff 1 45.7696 109.47
+molecule h2omol SPCE.lammps
+group solid type 1 2 3 4 5
+set group solid mol 0
+region pore block 0.0 20.614 0.0 26.8255316289 -18.5 18.5 units box
+create_atoms 0 random ${nseed} 293847 pore mol h2omol 482793 overlap 2.0 maxtry 1000 units box
+group solid type 1 2 3 4 5
+group water type 6 7
+velocity solid set 0.0 0.0 0.0
+fix hold solid setforce 0.0 0.0 0.0
+compute Twater water temp
+compute_modify Twater dynamic/dof yes extra/dof 0
+fix integrate water nve
+fix bath water langevin ${T} ${T} 100.0 819327 zero no
+fix shak water shake 1.0e-4 200 0 b 2 a 1 mol h2omol
+velocity water create ${T} 984153 mom no rot no dist gaussian temp Twater
+
+fix fgcmc water gcmc 200 100 0 0 65899 ${T} ${mu} 0.5 mol h2omol tfac_insert ${tfac} group water region pore shake shak full_energy
+variable isO atom "type==6"
+group oxygen dynamic all var isO every 1
+variable nwater equal count(oxygen)
+fix watercount all ave/time 200 50 10000 v_nwater file numbermolecule.${tag}.dat
+dump dmp all custom 10000 dump.${tag}.lammpstrj id mol type x y z xu yu zu ix iy iz
+dump_modify dmp sort id
+timestep 0.5
+thermo 2000
+thermo_style custom step time atoms v_nwater c_Twater pe etotal f_fgcmc[3] f_fgcmc[4] f_fgcmc[5] f_fgcmc[6]
+thermo_modify flush yes
+restart 1000000 restart.${tag}
+run ${steps}
+write_data Kaolinite_AlOH_gap_40A_data.${tag}.02.lammps
